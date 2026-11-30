@@ -12,7 +12,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body { font-family: var(--sans); font-weight: 300; }
 
-#scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+#scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100lvh; display: block; }
 #scroll-space { height: 1400vh; }
 
 #glare, #veil { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
@@ -78,7 +78,7 @@ body { font-family: var(--sans); font-weight: 300; }
 @keyframes drift { 50% { transform: translateY(6px); opacity: .5; } }
 
 @media (max-width: 640px) {
-  .chapter { top: 18px; left: 16px; font-size: 11px; }
+  .chapter { top: 18px; left: 16px; font-size: 11px; gap: 10px; letter-spacing: .26em; }
   .progress { right: 14px; }
   .progress .label { display: none; }
   .beat { bottom: 9vh; }
@@ -120,6 +120,19 @@ body { font-family: var(--sans); font-weight: 300; }
 #btn-sound[aria-pressed="true"] .icon { background: currentColor; box-shadow: 0 0 0 3px rgba(236, 231, 223, .15); }
 
 @media (max-width: 640px) {
-  .controls { left: 16px; bottom: 16px; gap: 16px; }
-  .beat { bottom: 12vh; }
+  .controls { left: 16px; bottom: max(16px, env(safe-area-inset-bottom)); gap: 16px; }
+  .controls button { padding: 8px 0; } /* a finger-sized target */
+  .beat { bottom: calc(12vh + env(safe-area-inset-bottom)); }
+
+  /* The title must fit a 320px screen with its tracking. */
+  .title-card h1 { font-size: min(44px, 10vw); letter-spacing: .38em; margin-right: -.38em; }
+  .kicker, .hint { letter-spacing: .24em; }
+
+  /* Chapter ticks: a row of dashes at the top right, clear of the text. */
+  .progress { top: 4px; right: 10px; transform: none; }
+  .progress ol { grid-auto-flow: column; gap: 0; }
+  .progress button { padding: 16px 5px; gap: 0; }
+  .progress button .n { display: none; }
+  .progress button::after { width: 14px; }
+  .progress button[aria-current="true"]::after { width: 28px; }
 }

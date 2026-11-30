@@ -13,11 +13,13 @@ import { clamp, lerp, ramp, smooth } from "./util.js";
 
 const $ = (id) => document.getElementById(id);
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Phones and small tablets: same scene, lighter on the GPU.
+const lowPower = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 900;
 
 /* ---------- renderer ---------- */
 const canvas = $("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1.25 : 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -33,7 +35,7 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.8, 0.55, 0.82);
 composer.addPass(renderPass);
 
 // Ambient occlusion: crevices, the foot of the walls, where bodies meet the floor.
-const gtao = new GTAOPass(cave.scene, camera, 1, 1, undefined, { radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: 16 });
+const gtao = new GTAOPass(cave.scene, camera, 1, 1, undefined, { radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: lowPower ? 8 : 16 });
 gtao.blendIntensity = 0.9;
 { // flames and other glowing things are light, not surfaces
   const hide = gtao.overrideVisibility.bind(gtao);
@@ -73,7 +75,8 @@ const grain = new ShaderPass({
 composer.addPass(grain);
 
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  // The canvas's own box (100lvh), so a phone's URL bar sliding away doesn't re-size the scene.
+  const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
   camera.aspect = w / h;
@@ -169,7 +172,7 @@ const tickButtons = CHAPTERS.map((c) => {
   b.querySelector(".label").textContent = c.title;
   b.querySelector(".n").textContent = c.id;
   b.setAttribute("aria-label", `Chapter ${c.id}: ${c.title}`);
-  b.addEventListener("click", () => scrollToP(c.from + 0.012));
+  b.addEventListener("click", () => { stopAuto(); scrollToP(c.from + 0.012); });
   li.append(b);
   ticks.append(li);
   return b;
@@ -217,7 +220,7 @@ $("begin").addEventListener("click", () => { setSound(true); setAuto(true); });
 // Any manual scrolling takes the wheel back.
 const stopAuto = () => { if (auto) setAuto(false); };
 addEventListener("wheel", stopAuto, { passive: true });
-addEventListener("touchstart", stopAuto, { passive: true });
+addEventListener("touchmove", stopAuto, { passive: true }); // a drag, not a tap on a button
 addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", " ", "Home", "End"].includes(e.key)) stopAuto();
 });
