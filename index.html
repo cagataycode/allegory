@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Allegory</title>
+  <meta name="description" content="Plato's allegory of the cave as a scroll-driven 3D journey.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="glare" aria-hidden="true"></div>
+  <div id="veil" aria-hidden="true"></div>
+
+  <header class="chapter" aria-live="polite">
+    <span id="chapter-id" class="numeral"></span>
+    <span id="chapter-title"></span>
+  </header>
+
+  <nav class="progress" aria-label="Chapters">
+    <ol id="ticks"></ol>
+  </nav>
+
+  <main id="beats">
+    <section class="beat title-card" data-kind="title">
+      <p class="kicker">Plato · Republic · Book VII</p>
+      <h1>Allegory</h1>
+      <div class="start">
+        <button id="begin" type="button">Begin · with sound</button>
+        <p class="hint">or scroll to descend</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="controls">
+    <button id="btn-auto" type="button" aria-pressed="false"><span class="icon" aria-hidden="true"></span><span class="lbl">Auto-play</span></button>
+    <button id="btn-sound" type="button" aria-pressed="false"><span class="icon" aria-hidden="true"></span><span class="lbl">Sound off</span></button>
+  </div>
+
+  <div id="scroll-space" aria-hidden="true"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
