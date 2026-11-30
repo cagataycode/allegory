@@ -233,6 +233,14 @@ function stepAuto(dt) {
   if (autoP >= 1) setAuto(false);
 }
 
+// Each voice is panned toward the shadow it seems to come from, as heard from where we stand.
+const earRight = new THREE.Vector3(), toVoice = new THREE.Vector3();
+function voicePans() {
+  camera.updateMatrixWorld();
+  earRight.setFromMatrixColumn(camera.matrixWorld, 0);
+  return cave.voices().map((v) => ({ ...v, pan: toVoice.copy(v.pos).sub(camera.position).normalize().dot(earRight) }));
+}
+
 const hazeBase = new THREE.Vector3(), hazeTop = new THREE.Vector3();
 function updateHaze(inCave) {
   const u = grain.uniforms;
@@ -269,7 +277,7 @@ function frame(now) {
   cave.update(dt, { exitGlow: ramp(p, 0.36, 0.47) });
   const dawn = ramp(p, 0.632, 0.705);
   outside.update({ dawn, align: ramp(p, 0.66, 0.73) });
-  audio.update(p, dt, { fireDist: inCave ? camera.position.distanceTo(FIRE) : Infinity, dawn });
+  audio.update(p, dt, { fireDist: inCave ? camera.position.distanceTo(FIRE) : Infinity, dawn, voices: inCave ? voicePans() : [] });
 
   // exposure: the eye adapting (516a), and failing in the dark on return (516e)
   let exposure = 1.0;
