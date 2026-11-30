@@ -112,9 +112,9 @@ export function createCave() {
   fire.position.set(FIRE.x, 0, FIRE.z);
   scene.add(fire);
 
-  // ---------- the carried objects ----------
-  const puppets = makePuppets();
-  scene.add(puppets);
+  // ---------- the carried objects, and the men who carry them ----------
+  const procession = makeProcession();
+  scene.add(procession);
 
   // ---------- prisoners (the empty seat at x = 0 is the viewer's) ----------
   const prisoners = makePrisoners([-2.6, -1.3, 1.3, 2.6]);
@@ -128,6 +128,7 @@ export function createCave() {
   let elapsed = 0;
   return {
     scene,
+    voices: () => procession.userData.voices(),
     update(dt, { exitGlow = 0 } = {}) {
       elapsed += dt;
       dust.userData.tick(elapsed);
@@ -138,7 +139,7 @@ export function createCave() {
       wallBounce.intensity = FIRE_POWER * 0.09 * flick;
       fireLight.position.x = FIRE.x + 0.04 * noise3(elapsed * 4, 9, 0);
       fire.userData.tick(elapsed, flick);
-      puppets.userData.tick(elapsed);
+      procession.userData.tick(dt);
       exitLight.intensity = 60 * exitGlow;
       daylight.material.color.setRGB(0.03, 0.028, 0.025).multiplyScalar(1 + 130 * exitGlow);
       daylight.material.fog = exitGlow < 0.3;
@@ -438,68 +439,219 @@ function circle(cx, cy, r) {
   return s;
 }
 
-function makePuppets() {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x6e5a45, roughness: 0.9 });
-  const flat = (shapes) => new THREE.ExtrudeGeometry(shapes, { depth: 0.05, bevelEnabled: false });
+/* ---------------- the procession (514b–515b) ----------------
+ * "Men passing along the wall carrying all sorts of vessels, and statues and figures of
+ * animals made of wood and stone and various materials, which appear over the wall?
+ * Some of them are talking, others silent."
+ *
+ * The carriers stay below the wall, as marionette players stay behind their screen, so only
+ * what they hold up throws a shadow. They come in along the raised way from the dark where it
+ * meets the rock, lift their figure over the wall, walk it across at their own pace and lower
+ * it again at the far end. They pass in both directions, some in pairs. The order of the
+ * groups recurs but never exactly: noticing "which of them went before, and which followed
+ * after, and which were together" (516c–d) is all the prisoners' wisdom.
+ */
+const ROAD_END = 8.4;    // where the raised way runs into the rock
+const LIFT_HIDDEN = 7.8; // beyond this the figure is held below the wall
+const LIFT_SHOWN = 6.3;  // inside this it is held up over the wall
+const SHOW_Y = 1.4;      // the base of a raised figure
+const WALL_TOP = 1.1;
+const LANES = { 1: PUPPET_Z, [-1]: PUPPET_Z + 0.32 }; // each direction keeps to its own side
+const MIN_GAP = 1.0;     // a carrier does not walk into the one ahead
 
-  const forms = [
-    // horse, facing right
-    flat([shapeFrom([[0.05, 0], [0.12, 0], [0.15, 0.32], [0.6, 0.32], [0.62, 0], [0.69, 0], [0.7, 0.4],
+function makeProcession() {
+  const flat = (shapes) => new THREE.ExtrudeGeometry(shapes, { depth: 0.05, bevelEnabled: false });
+  const mats = {
+    wood: new THREE.MeshStandardMaterial({ color: 0x6e5a45, roughness: 0.9 }),
+    darkWood: new THREE.MeshStandardMaterial({ color: 0x4e3a29, roughness: 0.85 }),
+    stone: new THREE.MeshStandardMaterial({ color: 0x8b857a, roughness: 0.97 }),
+    clay: new THREE.MeshStandardMaterial({ color: 0x8c4e30, roughness: 0.8 }),
+    bronze: new THREE.MeshStandardMaterial({ color: 0x8c6a3c, roughness: 0.42, metalness: 0.75 }),
+  };
+  const lathe = (pts, segs = 18) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), segs);
+
+  // Each form is drawn facing right (+x) unless `faces` says otherwise.
+  const forms = {
+    horse: { mat: "wood", geo: flat([shapeFrom([[0.05, 0], [0.12, 0], [0.15, 0.32], [0.6, 0.32], [0.62, 0], [0.69, 0], [0.7, 0.4],
       [0.8, 0.58], [0.87, 0.8], [0.99, 0.7], [0.96, 0.63], [0.84, 0.64], [0.72, 0.54], [0.6, 0.6],
-      [0.15, 0.6], [0.04, 0.55], [-0.12, 0.28], [-0.02, 0.44], [0.03, 0.36]], 0.85)]),
-    // a man carrying a spear
-    flat([
+      [0.15, 0.6], [0.04, 0.55], [-0.12, 0.28], [-0.02, 0.44], [0.03, 0.36]], 0.85)]) },
+    spearman: { mat: "stone", geo: flat([
       shapeFrom([[-0.13, 0], [-0.03, 0], [0, 0.4], [0.03, 0], [0.13, 0], [0.1, 0.5], [0.16, 0.88], [-0.16, 0.88], [-0.1, 0.5]], 0.8),
       circle(0, 0.8, 0.075),
       shapeFrom([[0.2, 0], [0.23, 0], [0.23, 1.15], [0.27, 1.15], [0.215, 1.32], [0.16, 1.15], [0.2, 1.15]], 0.8),
-    ]),
-    // tree
-    flat([
+    ]) },
+    walker: { mat: "stone", faces: -1, geo: flat([
+      shapeFrom([[0.12, 0], [0.03, 0], [0, 0.36], [-0.03, 0], [-0.12, 0], [-0.09, 0.45], [-0.14, 0.78], [0.14, 0.78], [0.09, 0.45]], 0.75),
+      circle(0, 0.7, 0.07),
+    ]) },
+    robed: { mat: "darkWood", geo: flat([
+      shapeFrom([[-0.17, 0], [0.17, 0], [0.11, 0.42], [0.09, 0.64], [0.15, 0.68], [0.12, 0.74], [-0.12, 0.74], [-0.13, 0.64], [-0.1, 0.42]]),
+      circle(0.01, 0.84, 0.075),
+    ]) },
+    tree: { mat: "wood", geo: flat([
       shapeFrom([[-0.04, 0], [0.04, 0], [0.04, 0.3], [-0.04, 0.3]]),
       shapeFrom([[-0.36, 0.22], [0.36, 0.22], [0, 0.82]]),
       shapeFrom([[-0.27, 0.48], [0.27, 0.48], [0, 1.02]]),
-    ]),
-    // bird in flight
-    flat([shapeFrom([[-0.45, 0.25], [-0.2, 0.05], [0, 0], [0.2, 0.05], [0.45, 0.25], [0.18, 0.11], [0, 0.07], [-0.18, 0.11]])]),
-    // amphora (turned, so it is round)
-    new THREE.LatheGeometry([[0, 0], [0.08, 0], [0.1, 0.05], [0.2, 0.25], [0.21, 0.4], [0.14, 0.58],
-      [0.07, 0.66], [0.07, 0.78], [0.11, 0.82], [0, 0.82]].map(([x, y]) => new THREE.Vector2(x, y)), 18),
-    // a second figure, smaller, facing left
-    flat([
-      shapeFrom([[0.12, 0], [0.03, 0], [0, 0.36], [-0.03, 0], [-0.12, 0], [-0.09, 0.45], [-0.14, 0.78], [0.14, 0.78], [0.09, 0.45]], 0.75),
-      circle(0, 0.7, 0.07),
-    ]),
+    ]) },
+    bird: { mat: "darkWood", geo: flat([shapeFrom([[-0.45, 0.25], [-0.2, 0.05], [0, 0], [0.2, 0.05], [0.45, 0.25], [0.18, 0.11], [0, 0.07], [-0.18, 0.11]])]) },
+    dog: { mat: "stone", geo: flat([shapeFrom([[0.02, 0], [0.08, 0], [0.1, 0.18], [0.46, 0.18], [0.48, 0], [0.54, 0], [0.56, 0.22],
+      [0.62, 0.34], [0.66, 0.42], [0.78, 0.4], [0.83, 0.45], [0.74, 0.53], [0.7, 0.61], [0.66, 0.51], [0.58, 0.41],
+      [0.1, 0.38], [-0.07, 0.5], [-0.03, 0.41], [0.03, 0.31]], 0.9)]) },
+    amphora: { mat: "clay", geo: lathe([[0, 0], [0.08, 0], [0.1, 0.05], [0.2, 0.25], [0.21, 0.4], [0.14, 0.58],
+      [0.07, 0.66], [0.07, 0.78], [0.11, 0.82], [0, 0.82]]) },
+    krater: { mat: "bronze", geo: lathe([[0, 0], [0.1, 0], [0.1, 0.03], [0.05, 0.08], [0.05, 0.14], [0.2, 0.2],
+      [0.26, 0.33], [0.29, 0.44], [0.25, 0.45], [0, 0.45]], 24) },
+  };
+  for (const f of Object.values(forms)) {
+    // stand every form on its base, centred over its pole
+    f.geo.computeBoundingBox();
+    const b = f.geo.boundingBox;
+    f.geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    f.height = (b.max.y - b.min.y) * PUPPET_SCALE;
+  }
+
+  // The groups that use the road, in their usual order.
+  const GROUPS = [
+    { dir: 1, spacing: 1.05, members: [{ form: "spearman", talk: true }, { form: "horse" }] }, // a man leading a horse
+    { dir: 1, members: [{ form: "amphora" }] },
+    { dir: -1, members: [{ form: "bird", fly: true }] },
+    { dir: -1, spacing: 0.85, members: [{ form: "walker", talk: true }, { form: "robed", talk: true }] }, // two in conversation
+    { dir: 1, members: [{ form: "tree" }] },
+    { dir: -1, spacing: 1.2, members: [{ form: "dog" }, { form: "krater" }] },
   ];
 
   const group = new THREE.Group();
   const poleMat = rock(0x2a2119);
-  const items = forms.map((geo, i) => {
-    const item = new THREE.Group();
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.scale.setScalar(PUPPET_SCALE); // the fire magnifies ~5x onto the wall
-    mesh.castShadow = true;
-    item.add(mesh);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.0, 6), poleMat);
-    pole.position.y = -0.5;
-    pole.castShadow = true;
-    item.add(pole);
-    item.position.set(0, 1.4, PUPPET_Z + (i % 2) * 0.25);
-    item.userData = { offset: i / forms.length, bob: rand(i) * 6, dir: i === 5 ? -1 : 1 };
-    group.add(item);
-    return item;
-  });
+  const poleGeo = new THREE.CylinderGeometry(0.018, 0.018, 1.0, 6);
+  let seed = 1;
+  const rnd = () => rand(seed++ * 0.731 + 0.17);
 
-  const SPAN = 10, SPEED = 0.26;
-  group.userData.tick = (t) => {
-    for (const it of items) {
-      const { offset, bob, dir } = it.userData;
-      const u = (offset + (t * SPEED) / SPAN) % 1;
-      it.position.x = dir * (u * SPAN - SPAN / 2);
-      it.position.y = 1.4 + 0.04 * Math.sin(t * 2.2 + bob);
-      it.rotation.z = 0.03 * Math.sin(t * 1.6 + bob);
+  let queue = [];
+  function nextGroup() {
+    if (!queue.length) {
+      queue = GROUPS.map((_, i) => i);
+      // the order holds, but now and then two neighbours trade places or one stays away
+      if (rnd() < 0.35) {
+        const k = Math.floor(rnd() * (queue.length - 1));
+        [queue[k], queue[k + 1]] = [queue[k + 1], queue[k]];
+      }
+      if (rnd() < 0.2) queue.splice(Math.floor(rnd() * queue.length), 1);
     }
-  };
+    return GROUPS[queue.shift()];
+  }
+
+  const carriers = [];
+  const parties = [];
+  let serial = 0, nextIn = 0, time = 0;
+
+  function spawn(spec) {
+    const speed = 0.36 + rnd() * 0.22; // a slow procession, metres per second
+    const party = { talkers: [], speaker: null, turn: 0, timer: 0.5 + rnd() * 2 };
+    spec.members.forEach((m, k) => {
+      const form = forms[m.form];
+      const item = new THREE.Group();
+      const mesh = new THREE.Mesh(form.geo, mats[form.mat]);
+      mesh.scale.setScalar(PUPPET_SCALE); // the fire magnifies ~3x onto the wall
+      mesh.castShadow = true;
+      if ((form.faces ?? 1) * spec.dir < 0) mesh.rotation.y = Math.PI;
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.y = -0.5;
+      pole.castShadow = true;
+      item.add(mesh, pole);
+      group.add(item);
+      const c = {
+        id: serial++, item, party, dir: spec.dir, speed, height: form.height, fly: !!m.fly,
+        x: -spec.dir * (ROAD_END + k * (spec.spacing ?? 1)), z: LANES[spec.dir],
+        walk: rnd() * 2, stepLen: 0.34 + rnd() * 0.1, phase: rnd() * 6.3,
+        talk: !!m.talk, speaking: false, pitch: 92 + rnd() * 70,
+      };
+      if (c.talk) party.talkers.push(c);
+      carriers.push(c);
+    });
+    parties.push(party);
+  }
+
+  function converse(party, dt) {
+    const { talkers } = party;
+    if (!talkers.length) return;
+    party.timer -= dt;
+    if (party.timer > 0) return;
+    if (party.speaker) {
+      party.speaker.speaking = false;
+      party.speaker = null;
+      // a pair answer each other quickly; one alone talks now and then
+      party.timer = talkers.length > 1 ? 0.3 + rnd() * 1.2 : 2 + rnd() * 5;
+    } else {
+      const c = talkers.length > 1 && rnd() < 0.8 ? talkers[party.turn++ % talkers.length] : talkers[0];
+      c.speaking = true;
+      party.speaker = c;
+      party.timer = 1.0 + rnd() * 2.6;
+    }
+  }
+
+  function step(dt) {
+    time += dt;
+    nextIn -= dt;
+    if (nextIn <= 0) {
+      spawn(nextGroup());
+      nextIn = 3 + rnd() * 5.5; // seconds until the next group sets out
+    }
+
+    // walk, without anyone walking through the one ahead in the same lane
+    for (const dir of [1, -1]) {
+      const lane = carriers.filter((c) => c.dir === dir).sort((a, b) => b.x * dir - a.x * dir);
+      let ahead = Infinity;
+      for (const c of lane) {
+        const prog = Math.min(c.x * dir + c.speed * dt, ahead - MIN_GAP);
+        const moved = Math.max(0, prog - c.x * dir);
+        c.x = prog * dir;
+        c.walk += moved / c.stepLen;
+        ahead = prog;
+      }
+    }
+
+    for (const p of parties) converse(p, dt);
+
+    for (let i = carriers.length - 1; i >= 0; i--) {
+      const c = carriers[i];
+      if (c.x * c.dir > ROAD_END + 0.2) {
+        group.remove(c.item);
+        c.speaking = false;
+        carriers.splice(i, 1);
+        continue;
+      }
+      const shown = smoothstep((LIFT_HIDDEN - Math.abs(c.x)) / (LIFT_HIDDEN - LIFT_SHOWN));
+      const s = c.walk * Math.PI;                       // one half-cycle per step
+      const bob = 0.022 * Math.abs(Math.sin(s));          // the figure rises a little with each step
+      const drift = 0.04 * noise3(time * 0.3, c.phase, 0); // and the arm holding it tires and recovers
+      const soar = c.fly ? 0.12 * Math.sin(time * 1.3 + c.phase) : 0;
+      const low = Math.max(-0.1, WALL_TOP - 0.04 - c.height);
+      c.item.position.set(c.x, low + (SHOW_Y - low) * shown + (bob + drift + soar) * shown, c.z);
+      c.item.rotation.z = 0.03 * Math.sin(s * 0.5 + c.phase) + (c.fly ? 0.12 * Math.sin(time * 1.3 + c.phase + 1) : 0);
+      c.item.rotation.x = 0.02 * Math.sin(s * 0.5 + c.phase + 2);
+    }
+    for (let i = parties.length - 1; i >= 0; i--) {
+      if (!carriers.some((c) => c.party === parties[i])) parties.splice(i, 1);
+    }
+  }
+
+  // the procession has been going on long before we arrive
+  for (let i = 0; i < 400; i++) step(0.1);
+
+  group.userData.tick = step;
+  /** Talking carriers, with where their voices seem to come from: their shadow on the wall (515b). */
+  group.userData.voices = () => carriers.filter((c) => c.talk).map((c) => ({
+    id: c.id,
+    speaking: c.speaking,
+    pitch: c.pitch,
+    pos: new THREE.Vector3(c.x * (FIRE.z - WALL_Z) / (FIRE.z - c.z), 2.4, WALL_Z),
+  }));
   return group;
+}
+
+function smoothstep(t) {
+  t = Math.min(1, Math.max(0, t));
+  return t * t * (3 - 2 * t);
 }
 
 function makePrisoners(xs) {

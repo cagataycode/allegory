@@ -118,6 +118,67 @@ export function createAudio() {
     }
     L.sunFilter.connect(L.sun);
     L.sun.connect(master); L.sun.connect(skyVerb);
+
+    // 7. the carriers' voices (515b): wordless, mostly echo, placed where the shadow is,
+    // so that "when one of the passers-by spoke" the voice seems to come from the shadow
+    L.voices = gain();
+    const voiceDry = gain(0.3);
+    const echo = ctx.createDelay(0.5);
+    echo.delayTime.value = 0.07;
+    const echoOut = gain(0.7);
+    L.voices.connect(voiceDry).connect(master);
+    L.voices.connect(echo).connect(echoOut);
+    echoOut.connect(master); echoOut.connect(caveVerb);
+    L.voiceChannels = Array.from({ length: 3 }, makeVoice);
+  }
+
+  // A voice: a buzzing glottal source shaped by two vowel formants, sounding in syllables.
+  const VOWELS = [[800, 1200], [500, 1800], [320, 2200], [520, 900], [340, 760]];
+  function makeVoice() {
+    const src = osc("sawtooth", 120);
+    const env = gain(0);
+    const formants = [[7, 1], [9, 0.45]].map(([q, level]) => {
+      const f = ctx.createBiquadFilter();
+      f.type = "bandpass"; f.Q.value = q;
+      const g = gain(level);
+      src.connect(f).connect(g).connect(env);
+      return f;
+    });
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = "lowpass"; muffle.frequency.value = 1700;
+    const pan = ctx.createStereoPanner();
+    env.connect(muffle).connect(pan).connect(L.voices);
+    return { src, env, formants, pan, id: null, timer: 0 };
+  }
+
+  function syllable(ch, pitch) {
+    const t = ctx.currentTime;
+    const len = 0.11 + Math.random() * 0.17;
+    const [f1, f2] = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+    ch.formants[0].frequency.setTargetAtTime(f1, t, 0.025);
+    ch.formants[1].frequency.setTargetAtTime(f2, t, 0.025);
+    ch.src.frequency.setTargetAtTime(pitch * (0.9 + Math.random() * 0.2), t, 0.05);
+    ch.env.gain.setTargetAtTime(0.6 + Math.random() * 0.4, t, 0.02);
+    ch.env.gain.setTargetAtTime(0, t + len * 0.65, 0.04);
+    ch.timer = len + (Math.random() < 0.15 ? 0.12 : 0);
+  }
+
+  function updateVoices(voices, level, dt) {
+    set(L.voices.gain, 0.09 * level);
+    const chans = L.voiceChannels;
+    for (const ch of chans) if (ch.id !== null && !voices.some((v) => v.id === ch.id)) ch.id = null;
+    for (const v of voices) {
+      let ch = chans.find((c) => c.id === v.id);
+      if (!ch && v.speaking) {
+        ch = chans.find((c) => c.id === null);
+        if (ch) { ch.id = v.id; ch.timer = 0; }
+      }
+      if (!ch) continue;
+      set(ch.pan.pan, clamp(v.pan, -1, 1), 0.1);
+      if (!v.speaking) { set(ch.env.gain, 0, 0.05); continue; }
+      ch.timer -= dt;
+      if (ch.timer <= 0) syllable(ch, v.pitch);
+    }
   }
 
   function crackle() {
@@ -146,7 +207,7 @@ export function createAudio() {
       return on;
     },
     /** p: story progress; fireDist: camera to fire in metres (Infinity outside the cave). */
-    update(p, dt, { fireDist = Infinity, dawn = 0 } = {}) {
+    update(p, dt, { fireDist = Infinity, dawn = 0, voices = [] } = {}) {
       if (!ctx || !on) return;
       const inCave = p < 0.47 || p >= 0.835;
       const returned = ramp(p, 0.85, 1.0);
@@ -165,6 +226,10 @@ export function createAudio() {
         if (Math.random() < 0.3) setTimeout(crackle, 30 + Math.random() * 60);
         crackleTimer = 0.08 + Math.random() * 0.5;
       }
+
+      // voices while we are near the procession: chained, turning, and back at the end
+      const voiceLevel = p < 0.47 ? 1 - ramp(p, 0.31, 0.37) : p >= 0.835 ? 0.6 * ramp(p, 0.88, 0.97) : 0;
+      updateVoices(voices, voiceLevel, dt);
 
       const ascent = ramp(p, 0.33, 0.45) * (1 - ramp(p, 0.47, 0.53));
       const nightAir = p >= 0.47 && p < 0.835 ? 0.25 * (1 - dawn) : 0;
