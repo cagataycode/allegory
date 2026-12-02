@@ -197,8 +197,38 @@ addEventListener("scroll", () => { target = clamp(scrollY / Math.max(scrollMax()
 const audio = createAudio();
 const btnSound = $("btn-sound"), btnAuto = $("btn-auto");
 
+/* ---------- narration: one recorded clip per passage, if they have been rendered ---------- */
+const narration = { clips: {}, playing: null, beat: -1 };
+fetch("audio/narration/manifest.json").then((r) => (r.ok ? r.json() : null)).then((m) => {
+  if (!m) return;
+  for (const [i, file] of Object.entries(m.beats)) {
+    const el = new Audio(`audio/narration/${file}`);
+    el.preload = "auto";
+    el.addEventListener("ended", () => { if (narration.playing === el) { narration.playing = null; audio.duck(false); } });
+    narration.clips[i] = el;
+  }
+}).catch(() => {});
+function stopNarration() {
+  if (!narration.playing) return;
+  narration.playing.pause();
+  narration.playing = null;
+  audio.duck(false);
+}
+function updateNarration() {
+  const i = BEATS.findIndex((b) => b.text && p >= b.from + 0.002 && p <= b.to);
+  if (i < 0 || i === narration.beat) return;
+  narration.beat = i; // a new passage is on screen: its voice replaces the last
+  stopNarration();
+  const el = narration.clips[i];
+  if (!el || !audio.on) return;
+  el.currentTime = 0;
+  el.play().then(() => { narration.playing = el; audio.duck(true); }).catch(() => {});
+}
+
 async function setSound(onWanted) {
   const isOn = await audio.toggle(onWanted);
+  if (!isOn) stopNarration();
+  narration.beat = -1; // so the passage on screen is spoken when sound comes on
   btnSound.setAttribute("aria-pressed", String(isOn));
   btnSound.querySelector(".lbl").textContent = isOn ? "Sound on" : "Sound off";
 }
@@ -226,6 +256,13 @@ addEventListener("keydown", (e) => {
 });
 
 function stepAuto(dt) {
+  const cur = narration.playing ? BEATS[narration.beat] : null;
+  if (cur && autoP > cur.to - 0.009 && autoP < cur.to + 0.02) {
+    autoP = cur.to - 0.009; // wait for the voice (even if it started late), with the text still showing
+    scrollTo(0, autoP * scrollMax());
+    target = autoP;
+    return;
+  }
   const reading = BEATS.some((b) => b.kind !== "title" && autoP >= b.from && autoP <= b.to);
   autoP = clamp(autoP + AUTO_BASE * (reading ? AUTO_READING : 1.4) * dt);
   scrollTo(0, autoP * scrollMax());
@@ -278,6 +315,7 @@ function frame(now) {
   const dawn = ramp(p, 0.632, 0.705);
   outside.update({ dawn, align: ramp(p, 0.66, 0.73) });
   audio.update(p, dt, { fireDist: inCave ? camera.position.distanceTo(FIRE) : Infinity, dawn, voices: inCave ? voicePans() : [] });
+  updateNarration();
 
   // exposure: the eye adapting (516a), and failing in the dark on return (516e)
   let exposure = 1.0;
@@ -318,4 +356,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.allegory = { cave, outside, camera, renderer, audio };
+window.allegory = { cave, outside, camera, renderer, audio, narration };
