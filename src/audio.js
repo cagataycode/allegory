@@ -41,9 +41,10 @@ export function createAudio() {
     master = gain(0);
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -18; comp.ratio.value = 3;
-    master.connect(comp).connect(ctx.destination);
+    const duck = gain(1); // lowered while the narrator speaks
+    master.connect(duck).connect(comp).connect(ctx.destination);
 
-    L = { noise: noiseBuffer(3) };
+    L = { noise: noiseBuffer(3), duck };
 
     // shared reverbs: a long cave and a wide open sky
     const caveVerb = ctx.createConvolver();
@@ -197,6 +198,7 @@ export function createAudio() {
 
   return {
     get on() { return on; },
+    duck(down) { if (ctx) set(L.duck.gain, down ? 0.45 : 1, 0.5); },
     async toggle(force) {
       const want = force ?? !on;
       if (want && !ctx) build();
