@@ -58,11 +58,14 @@ export function rockMaterial(color, { scale = 2.2, bump = 0.9, damp = 0.35, side
         roughnessFactor = mix(roughnessFactor, 0.45, rDamp);`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         {
+          // Surface gradient of the height from screen-space derivatives (Mikkelsen 2010):
+          // the height is evaluated once per pixel instead of four times.
           vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          float e = 0.012;
-          vec3 g = vec3(rockH(vRockPos + vec3(e, 0, 0)), rockH(vRockPos + vec3(0, e, 0)), rockH(vRockPos + vec3(0, 0, e))) - rH;
-          g /= e;
-          wn = normalize(wn - ${(bump * 0.012).toFixed(4)} * (g - dot(g, wn) * wn));
+          vec3 dpx = dFdx(vRockPos), dpy = dFdy(vRockPos);
+          vec3 r1 = cross(dpy, wn), r2 = cross(wn, dpx);
+          float det = dot(dpx, r1);
+          vec3 g = (dFdx(rH) * r1 + dFdy(rH) * r2) * sign(det) / max(abs(det), 1e-8);
+          wn = normalize(wn - ${(bump * 0.012).toFixed(4)} * g);
           normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
         }`);
   };

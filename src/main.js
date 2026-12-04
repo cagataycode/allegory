@@ -19,7 +19,10 @@ const lowPower = matchMedia("(pointer: coarse)").matches && Math.min(screen.widt
 /* ---------- renderer ---------- */
 const canvas = $("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1.25 : 1.75));
+// Resolution adapts to the GPU (see adaptResolution): it starts at the cap and steps down if frames run long.
+const MAX_PR = Math.min(devicePixelRatio, lowPower ? 1.25 : 1.75);
+const MIN_PR = Math.min(MAX_PR, 0.75);
+renderer.setPixelRatio(MAX_PR);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -37,6 +40,10 @@ composer.addPass(renderPass);
 // Ambient occlusion: crevices, the foot of the walls, where bodies meet the floor.
 const gtao = new GTAOPass(cave.scene, camera, 1, 1, undefined, { radius: 0.9, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: lowPower ? 8 : 16 });
 gtao.blendIntensity = 0.9;
+{ // AO is soft by nature: compute it at half resolution, the blend upsamples it
+  const setSize = gtao.setSize.bind(gtao);
+  gtao.setSize = (w, h) => setSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+}
 { // flames and other glowing things are light, not surfaces
   const hide = gtao.overrideVisibility.bind(gtao);
   gtao.overrideVisibility = function () { hide(); this.scene.traverse((o) => { if (o.userData.noAO) o.visible = false; }); };
@@ -85,6 +92,31 @@ function resize() {
 }
 addEventListener("resize", resize);
 resize();
+
+// Dynamic resolution. The cave (rock shading, AO, soft fire shadows) costs several times
+// what the outside does, so each keeps its own pixel ratio. Once a second, if frames have
+// averaged slower than 50 fps the ratio steps down; with clear headroom it steps back up.
+const quality = { cave: MAX_PR, outside: MAX_PR, key: null, time: 0, frames: 0, settle: 2 };
+function setPixelRatio(pr) {
+  if (renderer.getPixelRatio() === pr) return;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  resize();
+}
+function adaptResolution(rawDt, key) {
+  if (document.hidden || rawDt > 0.25) return; // background throttling, or a hitch, says nothing about the GPU
+  quality.time += rawDt;
+  quality.frames++;
+  if (quality.time < 1) return;
+  const avg = quality.time / quality.frames;
+  quality.time = quality.frames = 0;
+  if (quality.settle > 0) { quality.settle--; return; } // let a change (or the scene's first shaders) settle
+  const pr = quality[key];
+  const next = avg > 1 / 50 ? Math.max(MIN_PR, pr - 0.25) : avg < 1 / 80 ? Math.min(MAX_PR, pr + 0.25) : pr;
+  if (next === pr) return;
+  quality[key] = next;
+  quality.settle = 1;
+}
 
 /* ---------- camera paths: [p, position, look target] ---------- */
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -293,12 +325,17 @@ function updateHaze(inCave) {
 }
 
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const rawDt = (now - last) / 1000;
+  const dt = Math.min(rawDt, 0.1);
   last = now;
   if (auto) stepAuto(dt);
   p += (target - p) * (reduceMotion ? 1 : Math.min(1, dt * 3.5));
 
   const inCave = p < 0.47 || p >= 0.835;
+  const sceneKey = inCave ? "cave" : "outside";
+  if (sceneKey !== quality.key) { quality.key = sceneKey; quality.time = quality.frames = 0; quality.settle = 1; }
+  else adaptResolution(rawDt, sceneKey);
+  setPixelRatio(quality[sceneKey]);
   renderPass.scene = inCave ? cave.scene : outside.scene;
   gtao.scene = renderPass.scene;
   gtao.enabled = inCave;
@@ -356,4 +393,4 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.allegory = { cave, outside, camera, renderer, audio, narration };
+window.allegory = { cave, outside, camera, renderer, composer, gtao, bloom, quality, audio, narration };
